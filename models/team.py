@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional, Any
-from .ranking import Ranking
+from typing import Any
 
 
 @dataclass
@@ -60,10 +59,6 @@ class Team:
     analysts: list[Person] = field(default_factory=list)
     roster: list[RosterMember] = field(default_factory=list)
 
-    # Valve 排名：region_ranking 决定 Major 资格，最重要
-    region_ranking: Optional[Ranking] = None   # Valve 赛区排名
-    world_ranking: Optional[Ranking] = None    # Valve 全球排名
-
     website: str = ""
     created: str = ""                          # 原始文本，暂不清洗
 
@@ -84,8 +79,6 @@ class Team:
             "coaches": [p.to_dict() for p in self.coaches],
             "analysts": [p.to_dict() for p in self.analysts],
             "roster": [r.to_dict() for r in self.roster],
-            "region_ranking": self.region_ranking.to_dict() if self.region_ranking else None,
-            "world_ranking": self.world_ranking.to_dict() if self.world_ranking else None,
             "website": self.website,
             "created": self.created,
         }
@@ -95,9 +88,6 @@ class Team:
         def _persons(key: str) -> list[Person]:
             return [Person.from_dict(p) for p in data.get(key) or []]
 
-        def _ranking(key: str) -> Optional[Ranking]:
-            raw = data.get(key)
-            return Ranking.from_dict(raw) if raw else None
 
         return cls(
             name=data.get("name", ""),
@@ -109,8 +99,6 @@ class Team:
             coaches=_persons("coaches"),
             analysts=_persons("analysts"),
             roster=[RosterMember.from_dict(r) for r in data.get("roster") or []],
-            region_ranking=_ranking("region_ranking"),
-            world_ranking=_ranking("world_ranking"),
             website=data.get("website", ""),
             created=data.get("created", ""),
         )

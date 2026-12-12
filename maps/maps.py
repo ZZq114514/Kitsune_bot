@@ -44,6 +44,8 @@ ROLE_EN_TO_ZH = {
 SERVING_STATE = {
     "active": "现役",
     "retired": "退役",
+    "inactive": "不活跃",
+    "free agent": "自由职业者",
 }
 
 # 国家映射
@@ -84,7 +86,7 @@ REGION_MAP = {
     "Europe": "欧洲",
     "Asia": "亚洲",
     "Africa": "非洲",
-    "Oceainia": "澳洲",
+    "Oceania": "澳洲",
     "South America": "南美",
     "North America": "北美",
     "CIS": "独联体",

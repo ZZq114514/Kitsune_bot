@@ -1,0 +1,2 @@
+TTL_PLAYER = 7 * 24 * 3600
+TTL_TEAM = 7 * 24 * 3600

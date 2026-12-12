@@ -1,8 +1,13 @@
+'''
+The role of this model is build the data-models to make a dict-data to a data-class
+'''
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Optional, Any
+
 
 
 @dataclass
@@ -35,7 +40,7 @@ class Player:
 
     # 序列化
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d = {
             "id": self.id,
             "name": self.name,
             "country_or_district": self.country_or_district,
@@ -44,6 +49,7 @@ class Player:
             "status": self.status,
             "roles": list(self.roles),
         }
+        return d
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Player":
