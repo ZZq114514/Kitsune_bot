@@ -16,55 +16,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import unittest
 from datetime import date
 
-from models import Player, PlayerStats, Ranking, Team, Person, RosterMember
-
-
-# ---------- TestPlayerStats ----------
-
-class TestPlayerStats(unittest.TestCase):
-    def test_construct(self):
-        s = PlayerStats(
-            rating=1.28, kd=1.34, kast=75.3, adr=80.3,
-            headshot=39.6, impact=0.52, kpr=0.79, dpr=0.59,
-            kill=18840, death=14080, maps_played=998, rounds_played=23737,
-        )
-        self.assertAlmostEqual(s.rating, 1.28)
-        self.assertAlmostEqual(s.kd, 1.34)
-        self.assertAlmostEqual(s.kast, 75.3)
-        self.assertAlmostEqual(s.adr, 80.3)
-        self.assertAlmostEqual(s.headshot, 39.6)
-        self.assertAlmostEqual(s.impact, 0.52)
-        self.assertAlmostEqual(s.kpr, 0.79)
-        self.assertAlmostEqual(s.dpr, 0.59)
-        self.assertEqual(s.kill, 18840)
-        self.assertEqual(s.death, 14080)
-        self.assertEqual(s.maps_played, 998)
-        self.assertEqual(s.rounds_played, 23737)
-
-    def test_defaults(self):
-        s = PlayerStats()
-        self.assertIsNone(s.rating)
-        self.assertIsNone(s.kd)
-        self.assertEqual(s.kill, 0)
-        self.assertEqual(s.maps_played, 0)
-
-    def test_roundtrip(self):
-        s = PlayerStats(
-            rating=1.28, kd=1.34, kast=75.3, adr=80.3,
-            headshot=39.6, impact=0.52, kpr=0.79, dpr=0.59,
-            kill=18840, death=14080, maps_played=998, rounds_played=23737,
-        )
-        self.assertEqual(PlayerStats.from_dict(s.to_dict()), s)
-
-    def test_from_dict_missing(self):
-        s = PlayerStats.from_dict({})
-        self.assertIsNone(s.rating)
-        self.assertEqual(s.kill, 0)
-
-    def test_from_dict_int_fields(self):
-        s = PlayerStats.from_dict({"kill": 100, "death": 50})
-        self.assertEqual(s.kill, 100)
-        self.assertEqual(s.death, 50)
+from models import Player, Ranking, Team, Person, RosterMember
 
 
 # ---------- TestPlayer ----------
@@ -74,27 +26,55 @@ class TestPlayer(unittest.TestCase):
         return Player(
             id="m0NESY",
             name="Ilya Osipov",
-            country_or_district="Russia",
+            countries=["Russia"],
             birth_date="2005-05-01",
             status="Active",
             team="Falcons",
             roles=["狙击手"],
-            stats=PlayerStats(
-                rating=1.28, kd=1.34, kast=75.3, adr=80.3,
-                headshot=39.6, impact=0.52, kpr=0.79, dpr=0.59,
-                kill=18840, death=14080, maps_played=998, rounds_played=23737,
-            ),
         )
 
     def test_construct(self):
         p = self._make_m0nesy()
         self.assertEqual(p.id, "m0NESY")
-        self.assertEqual(p.country_or_district, "Russia")
+        self.assertEqual(p.countries, ["Russia"])
         self.assertEqual(p.birth_date, "2005-05-01")
         self.assertEqual(p.team, "Falcons")
         self.assertEqual(p.roles, ["狙击手"])
-        self.assertIsNotNone(p.stats)
-        self.assertAlmostEqual(p.stats.rating, 1.28)
+
+    def test_countries_keep_order(self):
+        """双国籍：第一个是主国籍，顺序不能乱。"""
+        p = Player(countries=["Russia", "Ukraine"])
+        self.assertEqual(p.countries, ["Russia", "Ukraine"])
+        self.assertEqual(p.country_or_district, "Russia")   # 旧字段读到的是主国籍
+
+    def test_countries_default_empty(self):
+        p = Player()
+        self.assertEqual(p.countries, [])
+        self.assertEqual(p.country_or_district, "")
+
+    def test_countries_not_shared(self):
+        p1, p2 = Player(), Player()
+        p1.countries.append("Russia")
+        self.assertEqual(p2.countries, [])
+
+    def test_roundtrip_multiple_countries(self):
+        p = Player(id="bodyaN", countries=["Russia", "Ukraine"])
+        restored = Player.from_dict(p.to_dict())
+        self.assertEqual(restored.countries, ["Russia", "Ukraine"])
+        self.assertEqual(restored, p)
+
+    def test_from_dict_legacy_single_country(self):
+        """旧缓存的 country_or_district 单值写法仍可读。"""
+        p = Player.from_dict({"id": "Donk", "country_or_district": "Russia"})
+        self.assertEqual(p.countries, ["Russia"])
+
+    def test_from_dict_countries_wins_over_legacy(self):
+        p = Player.from_dict({
+            "id": "bodyaN",
+            "countries": ["Russia", "Ukraine"],
+            "country_or_district": "Russia",
+        })
+        self.assertEqual(p.countries, ["Russia", "Ukraine"])
 
     def test_age(self):
         p = self._make_m0nesy()
@@ -120,35 +100,20 @@ class TestPlayer(unittest.TestCase):
         p1.roles.append("狙击手")
         self.assertEqual(p2.roles, [])
 
-    def test_to_dict_without_stats(self):
-        p = Player(id="Jee", team="TYLOO")
-        d = p.to_dict()
-        self.assertNotIn("stats", d)
-        self.assertIsNone(Player.from_dict(d).stats)
+    def test_to_dict(self):
+        d = self._make_m0nesy().to_dict()
+        self.assertEqual(d["countries"], ["Russia"])
+        self.assertIsInstance(d["roles"], list)
 
-    def test_to_dict_with_stats(self):
+    def test_roundtrip(self):
         p = self._make_m0nesy()
-        d = p.to_dict()
-        self.assertIn("stats", d)
-        self.assertIsInstance(d["stats"], dict)
-        self.assertAlmostEqual(d["stats"]["rating"], 1.28)
-
-    def test_roundtrip_with_stats(self):
-        p = self._make_m0nesy()
-        restored = Player.from_dict(p.to_dict())
-        self.assertEqual(restored, p)
-        self.assertIsNotNone(restored.stats)
-        self.assertAlmostEqual(restored.stats.rating, 1.28)
-
-    def test_roundtrip_without_stats(self):
-        p = Player(id="Jee", team="TYLOO", roles=["AWPer"])
         self.assertEqual(Player.from_dict(p.to_dict()), p)
 
     def test_from_dict_empty(self):
         p = Player.from_dict({})
         self.assertEqual(p.id, "")
+        self.assertEqual(p.countries, [])
         self.assertEqual(p.roles, [])
-        self.assertIsNone(p.stats)
 
 
 # ---------- TestRanking（Ranking 模型保留，供 /排名 指令使用） ----------
@@ -292,19 +257,19 @@ class TestTeam(unittest.TestCase):
 
 class TestEndToEnd(unittest.TestCase):
     def test_player_full_flow(self):
-        """Player → to_dict → from_dict 完整链路"""
+        """Player → to_dict → from_dict 完整链路（含双国籍）"""
         p = Player(
-            id="m0NESY",
-            name="Ilya Osipov",
-            country_or_district="Russia",
-            birth_date="2005-05-01",
-            team="Falcons",
-            roles=["狙击手"],
-            stats=PlayerStats(rating=1.28, kd=1.34, maps_played=998),
+            id="bodyaN",
+            name="Bogdan Goncharov",
+            countries=["Russia", "Ukraine"],
+            birth_date="1998-01-21",
+            status="Active",
+            team="",
+            roles=["rifle"],
         )
         restored = Player.from_dict(p.to_dict())
         self.assertEqual(restored, p)
-        self.assertAlmostEqual(restored.stats.rating, 1.28)
+        self.assertEqual(restored.countries, ["Russia", "Ukraine"])
 
     def test_team_full_flow(self):
         """Team → to_dict → from_dict 完整链路（无排名）"""

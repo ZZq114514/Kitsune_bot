@@ -22,10 +22,13 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from services import get_team, get_player, ServiceResult
+from services import AmbiguousResult, get_team, get_player, ServiceResult
 from plugins.tools import format_team, format_player
 from models import Team, Player
 import traceback
+
+# 待消歧的查询（等价于 QQ 里那条待回复的会话）
+_pending: AmbiguousResult | None = None
 
 # ---------- 命令解析 ----------
 
@@ -71,6 +74,7 @@ async def query_team(query: str) -> str:
 
 
 async def query_player(query: str) -> str:
+    global _pending
     if not query:
         return "请输入选手 ID，例如：/选手 donk"
 
@@ -80,6 +84,11 @@ async def query_player(query: str) -> str:
         traceback.print_exc()
         return f"查询异常"
 
+    if isinstance(result, AmbiguousResult):
+        _pending = result
+        return format_ambiguity(result)
+
+    _pending = None
     if result is None:
         return f"未找到选手：{query}"
 
@@ -87,6 +96,31 @@ async def query_player(query: str) -> str:
     if result.stale:
         text += "\n⚠️ 当前为缓存数据，可能不是最新"
     return text
+
+
+def format_ambiguity(result: AmbiguousResult) -> str:
+    """编号列表，和 QQ 里下发的内容一致。"""
+    lines = [f"查到多个叫 {result.query} 的选手，请回复数字选择："]
+    for index, candidate in enumerate(result.candidates, 1):
+        lines.append(f"{index}. {candidate.display}")
+    return "\n".join(lines)
+
+
+async def pick_candidate(number: int) -> str:
+    """按编号继续查询，模拟 QQ 里"回复数字"这一步。"""
+    global _pending
+    result, _pending = _pending, None
+    if result is None:
+        return "没有待选择的查询"
+
+    index = number - 1
+    if not 0 <= index < len(result.candidates):
+        _pending = result
+        return f"编号超出范围，请回复 1~{len(result.candidates)}"
+
+    chosen = result.candidates[index]
+    detail = await get_player(result.query, page_name=chosen.title)
+    return format_player(detail.data) if detail else "未找到该选手"
 
 
 async def dispatch(cmd: str, query: str) -> str:
@@ -107,6 +141,7 @@ HELP_TEXT = """
   /quit           退出
 
 提示：首次查询会请求 Liquipedia，可能较慢；之后命中缓存会很快。
+      遇到重名选手会返回编号列表，直接回复数字即可继续查询。
 """
 
 
@@ -128,6 +163,15 @@ async def interactive_loop() -> None:
             return
         if line.lower() in ("/help", "help"):
             print(HELP_TEXT)
+            continue
+
+        # 有待消歧的查询时，先看这一行是不是编号
+        if _pending is not None and line.isdigit():
+            print(f"选择第 {line} 项...")
+            reply = await pick_candidate(int(line))
+            print("-" * 50)
+            print(reply)
+            print("-" * 50)
             continue
 
         parsed = parse_command(line)

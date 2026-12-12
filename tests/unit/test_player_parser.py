@@ -97,10 +97,11 @@ class TestParsePlayerPageRealFixture(unittest.TestCase):
         p = parse_player_page(self.html, "Donk")
         self.assertEqual(Player.from_dict(p.to_dict()), p)
 
-    def test_stats_is_none(self):
-        """选手页 parser 不填充 stats，stats 应为 None"""
+    def test_countries_single(self):
+        """单国籍：countries 只有一个元素，旧字段读到同一个值。"""
         p = parse_player_page(self.html, "Donk")
-        self.assertIsNone(p.stats)
+        self.assertEqual(p.countries, ["Russia"])
+        self.assertEqual(p.country_or_district, "Russia")
 
     def test_id_comes_from_page_name_not_infobox(self):
         """Player.id 必须来自 page_name，不是从 Infobox 提取"""
@@ -155,6 +156,59 @@ class TestParsePlayerPageMinimal(unittest.TestCase):
         """
         p = parse_player_page(html, "Donk")
         self.assertEqual(p.name, "Danil Kryshkovets")
+
+
+class TestParsePlayerPageDualNationality(unittest.TestCase):
+    """双国籍：Liquipedia 用 |country= + |country2=，渲染成同一行两个国旗链接。"""
+
+    DUAL_HTML = """
+    <div class="fo-nttax-infobox">
+        <div class="infobox-description">Romanized Name:</div>
+        <div>Bogdan Goncharov</div>
+        <div class="infobox-description">Nationality:</div>
+        <div>
+            <span class="flag"><a href="/counterstrike/Category:Russia" title="Russia">
+                <img alt="Russia"/></a></span>
+            <a href="/counterstrike/Category:Russia" title="Category:Russia">Russia</a>
+            <br/>
+            <span class="flag"><a href="/counterstrike/Category:Ukraine" title="Ukraine">
+                <img alt="Ukraine"/></a></span>
+            <a href="/counterstrike/Category:Ukraine" title="Category:Ukraine">Ukraine</a>
+        </div>
+    </div>
+    """
+
+    def test_extracts_both_countries_in_order(self):
+        p = parse_player_page(self.DUAL_HTML, "BodyaN")
+        self.assertIsNotNone(p)
+        self.assertEqual(p.countries, ["Russia", "Ukraine"])
+        self.assertEqual(p.country_or_district, "Russia")   # 主国籍 = 第一个
+
+    def test_single_country_has_no_duplicate(self):
+        """国旗链接和文字链接指向同一个分类，不能重复计入。"""
+        html = """
+        <div class="fo-nttax-infobox">
+            <div class="infobox-description">Nationality:</div>
+            <div>
+                <span class="flag"><a href="/counterstrike/Category:Iraq" title="Iraq">
+                    <img alt="Iraq"/></a></span>
+                <a href="/counterstrike/Category:Iraq" title="Category:Iraq">Iraq</a>
+            </div>
+        </div>
+        """
+        p = parse_player_page(html, "Bibu")
+        self.assertEqual(p.countries, ["Iraq"])
+
+    def test_plain_text_fallback(self):
+        """没有国旗链接时按逗号兜底切分（不按空格切，避免拆坏 United States）。"""
+        html = """
+        <div class="fo-nttax-infobox">
+            <div class="infobox-description">Nationality:</div>
+            <div>United States, Canada</div>
+        </div>
+        """
+        p = parse_player_page(html, "Test")
+        self.assertEqual(p.countries, ["United States", "Canada"])
 
 
 class TestParsePlayerPageFailure(unittest.TestCase):

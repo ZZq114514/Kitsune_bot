@@ -34,11 +34,12 @@ def format_player(player: Player) -> str:
 
     if player.name:
         lines.append(f"真名：{player.name}")
-    if player.country_or_district:
-        country = COUNTRY_OR_DISTRICT_MAP.get(
-            player.country_or_district, player.country_or_district
+    if player.countries:
+        names = " / ".join(
+            COUNTRY_OR_DISTRICT_MAP.get(country, country)
+            for country in player.countries
         )
-        lines.append(f"国籍：{country}")
+        lines.append(f"籍贯：{names}")
     if player.birth_date:
         if player.age is not None:
             lines.append(f"生日：{player.birth_date}（{player.age} 岁）")

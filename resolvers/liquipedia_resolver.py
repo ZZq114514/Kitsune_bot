@@ -21,6 +21,42 @@ def _looks_like_event(title: str) -> bool:
     return any(k in title.lower() for k in ("major", "season", "qualifier", "cup", "league"))
 
 
+def _score_title(query: str, title: str, entity_type: str) -> int:
+    """给单个搜索结果标题打分。
+
+    从 _pick_best 里抽出来，消歧（resolvers/candidates.py）要复用同一套规则，
+    保证"选中的那个"和原来 resolve_page 选出来的完全一致。
+    """
+    q = _normalize(query)
+    t = _normalize(title)
+
+    score = 0
+    if t == q:
+        score += 100
+    elif t.startswith(q):
+        score += 50
+    elif q in t:
+        score += 10
+
+    score -= len(title) // 5
+
+    if entity_type == "team":
+        if title.startswith("Team "):
+            score += 30
+        if len(title) <= 3 and not title.startswith("Team "):
+            score -= 20
+    elif entity_type == "player":
+        if title.startswith("Team "):
+            score -= 30
+        if len(title) <= 12 and not title.startswith("Team "):
+            score += 15
+
+    if _looks_like_event(title):
+        score -= 30
+
+    return score
+
+
 def _pick_best(query: str, results: list[dict], entity_type: str) -> Optional[str]:
     if not results:
         return None
@@ -35,40 +71,11 @@ def _pick_best(query: str, results: list[dict], entity_type: str) -> Optional[st
             if title and _normalize(title) == f"team {q}":
                 return title
 
-    # 原有评分逻辑
-    scored: list[tuple[int, str]] = []
-    for r in results:
-        title = r.get("title", "")
-        if not title:
-            continue
-        t = _normalize(title)
-
-        score = 0
-        if t == q:
-            score += 100
-        elif t.startswith(q):
-            score += 50
-        elif q in t:
-            score += 10
-
-        score -= len(title) // 5
-
-        if entity_type == "team":
-            if title.startswith("Team "):
-                score += 30
-            if len(title) <= 3 and not title.startswith("Team "):
-                score -= 20
-        elif entity_type == "player":
-            if title.startswith("Team "):
-                score -= 30
-            if len(title) <= 12 and not title.startswith("Team "):
-                score += 15
-
-        if _looks_like_event(title):
-            score -= 30
-
-        scored.append((score, title))
-
+    scored = [
+        (_score_title(query, r["title"], entity_type), r["title"])
+        for r in results
+        if r.get("title")
+    ]
     scored.sort(key=lambda x: x[0], reverse=True)
     return scored[0][1] if scored and scored[0][0] > 0 else None
 

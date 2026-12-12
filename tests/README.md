@@ -9,7 +9,8 @@ tests/
 │   ├── test_models.py           # 模型层：构造 / 序列化往返
 │   ├── test_player_parser.py    # 选手页解析器
 │   ├── test_team_parser.py      # 战队页解析器
-│   └── test_services.py         # service 层：缓存 / 降级 / 失败路径（网络 mock）
+│   ├── test_services.py         # service 层：缓存 / 降级 / 失败路径（网络 mock）
+│   └── test_ambiguity.py        # 重名消歧：候选解析、会话、page_name 直查
 ├── integration/             # 联调测试：请求层 → 解析层 → 模型层
 │   └── test_integration.py      # 默认读 fixture；--live 走真实请求
 ├── manual/                  # 手工测试（人工观察输出，不做断言）
@@ -29,6 +30,7 @@ python -m unittest discover -s tests -t . -v
 # 单个测试模块
 python -m unittest tests.unit.test_models -v
 python -m unittest tests.unit.test_services -v
+python -m unittest tests.unit.test_ambiguity -v
 
 # 联调测试（离线 fixture / 真实请求）
 python tests/integration/test_integration.py
