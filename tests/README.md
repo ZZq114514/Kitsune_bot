@@ -10,7 +10,9 @@ tests/
 │   ├── test_player_parser.py    # 选手页解析器
 │   ├── test_team_parser.py      # 战队页解析器
 │   ├── test_services.py         # service 层：缓存 / 降级 / 失败路径（网络 mock）
-│   └── test_ambiguity.py        # 重名消歧：候选解析、会话、page_name 直查
+│   ├── test_resolver.py         # 单个页面名挑选规则（/战队 路径）
+│   ├── test_ambiguity.py        # 重名消歧：候选解析、会话、page_name 直查
+│   └── test_tools.py            # 回复文本格式化（真名 / 籍贯）
 ├── integration/             # 联调测试：请求层 → 解析层 → 模型层
 │   └── test_integration.py      # 默认读 fixture；--live 走真实请求
 ├── manual/                  # 手工测试（人工观察输出，不做断言）

@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
-from resolvers.candidates import PageCandidate
+from resolvers.liquipedia_resolver import PageCandidate
 
 # 会话有效期（秒）
 SESSION_TTL = 120

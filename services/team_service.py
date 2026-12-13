@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Optional
 
 from api_client.liquipedia import fetch_page_html
-from cache.file_cache import get_cached, get_cached_ignore_ttl, set_cached
+from cache.file_cache import get_cached_ignore_ttl_with_time, get_cached_with_time, set_cached
 from parsers import parse_team_page
 from models import Team
 from resolvers.liquipedia_resolver import resolve_page
@@ -18,15 +18,24 @@ async def get_team(query: str) -> Optional[ServiceResult[Team]]:
         return None
 
     cache_key = f"team:{page_name}"
-    cached = get_cached(cache_key, TTL_TEAM)
-    if cached:
-        return ServiceResult(data=Team.from_dict(cached), from_cache=True)
+    hit = get_cached_with_time(cache_key, TTL_TEAM)
+    if hit:
+        return ServiceResult(
+            data=Team.from_dict(hit[0]),
+            from_cache=True,
+            fetched_at=hit[1],
+        )
 
     html = await fetch_page_html(page_name)
     if html is None:
-        stale = get_cached_ignore_ttl(cache_key)
+        stale = get_cached_ignore_ttl_with_time(cache_key)
         if stale:
-            return ServiceResult(data=Team.from_dict(stale), from_cache=True, stale=True)
+            return ServiceResult(
+                data=Team.from_dict(stale[0]),
+                from_cache=True,
+                stale=True,
+                fetched_at=stale[1],
+            )
         return None
 
     team = parse_team_page(html, page_name)

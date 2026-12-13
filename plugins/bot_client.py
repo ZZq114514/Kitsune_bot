@@ -23,7 +23,7 @@ from services import (
     save_session,
     session_state,
 )
-from plugins.tools import format_player, format_team
+from plugins.tools import format_player, format_team, with_freshness
 
 _log = logging.get_logger()
 
@@ -65,9 +65,7 @@ async def _reply_player_result(
         await message.reply(content="未找到该选手")
         return
 
-    text = format_player(result.data)
-    if result.stale:
-        text += "\n⚠️ 当前为缓存数据，可能不是最新"
+    text = with_freshness(format_player(result.data), result)
     await message.reply(content=text)
 
 
@@ -121,9 +119,7 @@ async def team_command(api: BotAPI, message: Message, params: str = None):
         await message.reply(content=f"未找到战队：{query}")
         return True
 
-    text = format_team(result.data)
-    if result.stale:
-        text += "\n当前为缓存数据，可能不准确"
+    text = with_freshness(format_team(result.data), result)
     _log.info(params)
     await message.reply(content=text)
     return True

@@ -25,7 +25,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import unittest
 
 from cache.file_cache import _cache_path
-from resolvers.candidates import (
+from resolvers.liquipedia_resolver import (
     PageCandidate,
     _build_display,
     resolve_page_candidates,
@@ -53,8 +53,12 @@ DONK_HTML = (
 # 会被这些用例读到/写到的缓存键，每个用例前清一遍，避免互相串味
 _CACHE_KEYS = (
     "resolve:player:zero",
+    "candidates:v2:player:zero",
+    "candidates:v2:player:Zero",
+    "candidates:v2:player:donk",
     "player:Donk",
     "player:Zero",
+    "player:BodyaN",
     "player:Zero (Serbian player)",
 )
 
@@ -94,12 +98,12 @@ class TestGetPlayerAmbiguity(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.candidates[1].title, "Zero (Serbian player)")
         mock_candidates.assert_awaited_once_with("zero", entity_type="player")
 
-    @patch("services.player_service.fetch_page_html", new_callable=AsyncMock)
+    @patch("services.player_service.fetch_page", new_callable=AsyncMock)
     @patch("services.player_service.resolve_page_candidates", new_callable=AsyncMock)
     async def test_single_candidate_returns_detail(self, mock_candidates, mock_fetch):
         """只有一个候选 → 直接给详情，不进入消歧。"""
         mock_candidates.return_value = [PageCandidate(title="Donk", display="Donk")]
-        mock_fetch.return_value = DONK_HTML
+        mock_fetch.return_value = ("Donk", DONK_HTML)
 
         result = await get_player("donk")
 
@@ -107,11 +111,11 @@ class TestGetPlayerAmbiguity(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.data.id, "Donk")
         mock_fetch.assert_awaited_once_with("Donk")
 
-    @patch("services.player_service.fetch_page_html", new_callable=AsyncMock)
+    @patch("services.player_service.fetch_page", new_callable=AsyncMock)
     async def test_choose_candidate_by_page_name(self, mock_fetch):
         """用户选第 2 个 → 用该页面名重查，拿到 ServiceResult。"""
-        mock_fetch.return_value = DONK_HTML
         chosen = ZERO_CANDIDATES[1]
+        mock_fetch.return_value = (chosen.title, DONK_HTML)
 
         result = await get_player("zero", page_name=chosen.title)
 
@@ -119,11 +123,11 @@ class TestGetPlayerAmbiguity(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.data.id, chosen.title)
         mock_fetch.assert_awaited_once_with(chosen.title)
 
-    @patch("services.player_service.fetch_page_html", new_callable=AsyncMock)
+    @patch("services.player_service.fetch_page", new_callable=AsyncMock)
     @patch("services.player_service.resolve_page_candidates", new_callable=AsyncMock)
     async def test_page_name_skips_resolve(self, mock_candidates, mock_fetch):
         """带 page_name 时不再搜索，直接查页面。"""
-        mock_fetch.return_value = DONK_HTML
+        mock_fetch.return_value = ("Zero", DONK_HTML)
 
         await get_player("zero", page_name="Zero")
 
@@ -139,13 +143,17 @@ class TestGetPlayerAmbiguity(unittest.IsolatedAsyncioTestCase):
 
 
 class TestResolvePageCandidates(unittest.IsolatedAsyncioTestCase):
-    """候选解析层：打分窗口与 display 补全。"""
+    """候选解析层：同名页保留、打分窗口、display 补全。"""
 
     def setUp(self) -> None:
         _drop_cache(*_CACHE_KEYS)
 
-    async def test_prefix_search_finds_same_name_pages(self):
-        """前缀搜索能发现全文搜索漏掉的同名页，子页面和其它实体被排除。"""
+    async def test_same_name_pages_survive_score_window(self):
+        """回归：分差窗口不能把同名选手挤成单选。
+
+        真实数据里 Zero 是 115 分，Zero (Li Junqi) 只有 47 分，
+        只按 ">= top - 20" 过滤会只剩 Zero 一个。
+        """
         prefix_items = [
             {"ns": 0, "title": "Zero"},
             {"ns": 0, "title": "Zero Tenacity"},
@@ -156,12 +164,13 @@ class TestResolvePageCandidates(unittest.IsolatedAsyncioTestCase):
             {"ns": 0, "title": "Zerocool"},
         ]
         with patch(
-            "resolvers.candidates.prefix_search", new_callable=AsyncMock
+            "resolvers.liquipedia_resolver.prefix_search", new_callable=AsyncMock
         ) as mock_prefix, patch(
-            "resolvers.candidates._build_display", new_callable=AsyncMock
-        ) as mock_display, patch(
-            "resolvers.candidates.search_page", new_callable=AsyncMock
-        ) as mock_search:
+            "resolvers.liquipedia_resolver.search_page", new_callable=AsyncMock
+        ) as mock_search, patch(
+            "resolvers.liquipedia_resolver._build_display", new_callable=AsyncMock
+        ) as mock_display:
+            mock_search.return_value = [{"title": "Zero"}]
             mock_prefix.return_value = prefix_items
             mock_display.side_effect = lambda title, entity_type: f"{title} 的描述"
 
@@ -171,17 +180,22 @@ class TestResolvePageCandidates(unittest.IsolatedAsyncioTestCase):
             sorted(c.title for c in candidates),
             ["Zero", "Zero (Li Junqi)", "Zero (Su Jingshen)"],
         )
-        self.assertEqual(candidates[0].display, "Zero 的描述")
-        mock_search.assert_not_awaited()     # 前缀已经命中，不必再搜正文
+        self.assertEqual(candidates[0].title, "Zero")      # 完全同名的排最前
+        mock_search.assert_awaited_once()
+        mock_prefix.assert_awaited_once()
 
     async def test_single_same_name_page_skips_display(self):
         """只有一个同名页 → 唯一候选，不补全描述（省一次 parse）。"""
         with patch(
-            "resolvers.candidates.prefix_search", new_callable=AsyncMock
+            "resolvers.liquipedia_resolver.prefix_search", new_callable=AsyncMock
         ) as mock_prefix, patch(
-            "resolvers.candidates._build_display", new_callable=AsyncMock
+            "resolvers.liquipedia_resolver.search_page", new_callable=AsyncMock
+        ) as mock_search, patch(
+            "resolvers.liquipedia_resolver._build_display", new_callable=AsyncMock
         ) as mock_display:
+            mock_search.return_value = []
             mock_prefix.return_value = [{"ns": 0, "title": "Donk"}]
+            mock_display.return_value = "Donk 的描述"
 
             candidates = await resolve_page_candidates("donk", "player")
 
@@ -196,11 +210,11 @@ class TestResolvePageCandidates(unittest.IsolatedAsyncioTestCase):
             {"title": "Team Zero"},
         ]
         with patch(
-            "resolvers.candidates.prefix_search", new_callable=AsyncMock
+            "resolvers.liquipedia_resolver.prefix_search", new_callable=AsyncMock
         ) as mock_prefix, patch(
-            "resolvers.candidates.search_page", new_callable=AsyncMock
+            "resolvers.liquipedia_resolver.search_page", new_callable=AsyncMock
         ) as mock_search, patch(
-            "resolvers.candidates._build_display", new_callable=AsyncMock
+            "resolvers.liquipedia_resolver._build_display", new_callable=AsyncMock
         ) as mock_display:
             mock_prefix.return_value = []
             mock_search.return_value = results
@@ -216,19 +230,42 @@ class TestResolvePageCandidates(unittest.IsolatedAsyncioTestCase):
     async def test_build_display_formats_player(self):
         """解析成功 → "标题（队伍，国籍，现役）"。"""
         with patch(
-            "resolvers.candidates.fetch_page_html", new_callable=AsyncMock
+            "resolvers.liquipedia_resolver.fetch_page", new_callable=AsyncMock
         ) as mock_fetch:
-            mock_fetch.return_value = DONK_HTML
+            mock_fetch.return_value = ("Donk", DONK_HTML)
             display = await _build_display("Donk", "player")
 
         self.assertEqual(display, "Donk（Team Spirit，俄罗斯，现役）")
 
+    async def test_build_display_joins_dual_nationality(self):
+        """双国籍：显示 "俄罗斯 / 乌克兰"，不是只显示主国籍。"""
+        html = """
+        <div class="fo-nttax-infobox">
+            <div class="infobox-description">Nationality:</div>
+            <div>
+                <span class="flag"><a href="/counterstrike/Category:Russia">
+                    <img alt="Russia"/></a></span>
+                <a href="/counterstrike/Category:Russia">Russia</a><br/>
+                <span class="flag"><a href="/counterstrike/Category:Ukraine">
+                    <img alt="Ukraine"/></a></span>
+                <a href="/counterstrike/Category:Ukraine">Ukraine</a>
+            </div>
+        </div>
+        """
+        with patch(
+            "resolvers.liquipedia_resolver.fetch_page", new_callable=AsyncMock
+        ) as mock_fetch:
+            mock_fetch.return_value = ("BodyaN", html)
+            display = await _build_display("BodyaN", "player")
+
+        self.assertEqual(display, "BodyaN（俄罗斯 / 乌克兰）")
+
     async def test_build_display_falls_back_to_title(self):
         """请求失败 → display 只用页面名，不抛异常。"""
         with patch(
-            "resolvers.candidates.fetch_page_html", new_callable=AsyncMock
+            "resolvers.liquipedia_resolver.fetch_page", new_callable=AsyncMock
         ) as mock_fetch:
-            mock_fetch.return_value = None
+            mock_fetch.return_value = (None, None)
             display = await _build_display("Zero (Serbian player)", "player")
 
         self.assertEqual(display, "Zero (Serbian player)")

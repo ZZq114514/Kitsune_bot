@@ -1,23 +1,12 @@
 from __future__ import annotations
 
-from api_client.liquipedia import fetch_page_html
-from cache.file_cache import get_cached, get_cached_ignore_ttl, set_cached
+from api_client.liquipedia import fetch_page
+from cache.file_cache import get_cached_ignore_ttl_with_time, get_cached_with_time, set_cached
 from parsers import parse_player_page
 from models import Player
-from resolvers.candidates import resolve_page_candidates
+from resolvers.liquipedia_resolver import resolve_page_candidates
 from .config import TTL_PLAYER
 from .result import AmbiguousResult, ServiceResult
-
-
-def _cached_player(payload: object) -> Player | None:
-    """缓存载荷还原成 Player。
-
-    多国籍上线前写入的缓存只有 country_or_district 单值、没有 countries，
-    一律当作未命中重新拉一次，免得用户看到半年前的旧字段。
-    """
-    if not isinstance(payload, dict) or "countries" not in payload:
-        return None
-    return Player.from_dict(payload)
 
 
 async def get_player(
@@ -46,20 +35,33 @@ async def get_player(
         page_name = candidates[0].title
 
     cache_key = f"player:{page_name}"
-    cached = _cached_player(get_cached(cache_key, TTL_PLAYER))
-    if cached is not None:
-        return ServiceResult(data=cached, from_cache=True)
+    hit = get_cached_with_time(cache_key, TTL_PLAYER)
+    if hit:
+        cached = Player.from_cache(hit[0])
+        if cached is not None:
+            return ServiceResult(data=cached, from_cache=True, fetched_at=hit[1])
 
-    html = await fetch_page_html(page_name)
+    canonical, html = await fetch_page(page_name)
     if html is None:
-        stale = _cached_player(get_cached_ignore_ttl(cache_key))
-        if stale is not None:
-            return ServiceResult(data=stale, from_cache=True, stale=True)
+        stale_hit = get_cached_ignore_ttl_with_time(cache_key)
+        if stale_hit:
+            stale = Player.from_cache(stale_hit[0])
+            if stale is not None:
+                return ServiceResult(
+                    data=stale,
+                    from_cache=True,
+                    stale=True,
+                    fetched_at=stale_hit[1],
+                )
         return None
 
-    player = parse_player_page(html, page_name)
+    # 重定向页（Danking → DANK1NG）用展开后的规范名当 id
+    player = parse_player_page(html, canonical or page_name)
     if player is None:
         return None
 
     set_cached(cache_key, player.to_dict())
+    # 同一页面换个写法（Danking / DANK1NG）时规范名也写一份，省一次 parse
+    if canonical and canonical != page_name:
+        set_cached(f"player:{canonical}", player.to_dict())
     return ServiceResult(data=player)

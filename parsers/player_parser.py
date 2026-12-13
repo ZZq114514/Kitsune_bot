@@ -75,18 +75,22 @@ def parse_player_page(html: str, page_name: str) -> Optional[Player]:
     if not html or not page_name:
         return None
 
-    soup = BeautifulSoup(html, "html.parser")
+    soup = BeautifulSoup(html, "lxml")
     infobox = soup.select_one(".fo-nttax-infobox")
     if not infobox:
         return None
 
     pairs = _extract_infobox_pairs(infobox)
 
-    real_name = pairs.get("Name") or pairs.get("Romanized Name", "")
+    # 面向中文社群：优先原名（李俊琪 / 苏景深 这类写法才是用户要看的），
+    # 罗马音另外存一份，展示时补成 "李俊麒（Li Junqi）"
+    romanized_name = pairs.get("Romanized Name", "")
+    real_name = pairs.get("Name", "") or romanized_name
 
     return Player(
         id=page_name,
         name=real_name,
+        romanized_name=romanized_name,
         countries=_extract_countries(infobox),
         birth_date=normalize_birth_date(pairs.get("Born", "")),
         status=pairs.get("Status", ""),

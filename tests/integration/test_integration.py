@@ -126,7 +126,7 @@ async def main():
     # ---------- 选手链路 ----------
     await run("选手链路", check_player("Donk", {
         "id": "Donk",
-        "name": "Danil Kryshkovets",
+        "name": "Данил Крышковец",   # 原名优先（罗马音只作兜底）
         "country_or_district": "Russia",
         "birth_date": "2007-01-25",
         "status": "Active",

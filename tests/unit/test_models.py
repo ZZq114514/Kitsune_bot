@@ -17,6 +17,7 @@ import unittest
 from datetime import date
 
 from models import Player, Ranking, Team, Person, RosterMember
+from models.player import PLAYER_SCHEMA_VERSION
 
 
 # ---------- TestPlayer ----------
@@ -102,8 +103,36 @@ class TestPlayer(unittest.TestCase):
 
     def test_to_dict(self):
         d = self._make_m0nesy().to_dict()
+        self.assertEqual(d["schema"], PLAYER_SCHEMA_VERSION)
         self.assertEqual(d["countries"], ["Russia"])
+        self.assertEqual(d["romanized_name"], "")
         self.assertIsInstance(d["roles"], list)
+
+    def test_roundtrip_with_romanized_name(self):
+        p = Player(
+            id="Donk",
+            name="Данил Крышковец",
+            romanized_name="Danil Kryshkovets",
+            countries=["Russia"],
+        )
+        restored = Player.from_dict(p.to_dict())
+        self.assertEqual(restored.romanized_name, "Danil Kryshkovets")
+        self.assertEqual(restored.name, "Данил Крышковец")
+        self.assertEqual(restored, p)
+
+    def test_from_cache_accepts_fresh_payload(self):
+        p = self._make_m0nesy()
+        self.assertEqual(Player.from_cache(p.to_dict()), p)
+
+    def test_from_cache_rejects_old_schema(self):
+        """旧缓存（没有 schema）当作未命中，避免沿用旧解析口径。"""
+        payload = self._make_m0nesy().to_dict()
+        payload.pop("schema")
+        self.assertIsNone(Player.from_cache(payload))
+
+    def test_from_cache_ignores_garbage(self):
+        self.assertIsNone(Player.from_cache("not a dict"))
+        self.assertIsNone(Player.from_cache(None))
 
     def test_roundtrip(self):
         p = self._make_m0nesy()

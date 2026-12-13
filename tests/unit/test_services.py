@@ -22,7 +22,7 @@ import unittest
 from services import get_player, get_team
 from cache.file_cache import set_cached, get_cached
 from models import Player, Team
-from resolvers.candidates import PageCandidate
+from resolvers.liquipedia_resolver import PageCandidate
 
 # resolve_page_candidates 的唯一候选返回值（get_player 不再调用 resolve_page）
 DONK_CANDIDATES = [PageCandidate(title="Donk", display="Donk")]
@@ -52,7 +52,7 @@ class TestGetPlayer(unittest.IsolatedAsyncioTestCase):
         mock_resolve.assert_awaited_once_with("asdfgh", entity_type="player")
 
     @_skip_if_no_fixtures
-    @patch("services.player_service.fetch_page_html", new_callable=AsyncMock)
+    @patch("services.player_service.fetch_page", new_callable=AsyncMock)
     @patch("services.player_service.resolve_page_candidates", new_callable=AsyncMock)
     async def test_cache_hit_skips_request(self, mock_resolve, mock_fetch):
         """缓存命中时不发请求，返回 from_cache=True。"""
@@ -68,15 +68,40 @@ class TestGetPlayer(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.from_cache)
         self.assertFalse(result.stale)
         self.assertEqual(result.data.id, "Donk")
+        self.assertIsNotNone(result.fetched_at)   # 回复里要显示「更新于 X 前」
         mock_fetch.assert_not_awaited()   # 关键：没有发请求
 
     @_skip_if_no_fixtures
-    @patch("services.player_service.fetch_page_html", new_callable=AsyncMock)
+    @patch("services.player_service.fetch_page", new_callable=AsyncMock)
+    @patch("services.player_service.resolve_page_candidates", new_callable=AsyncMock)
+    async def test_cache_older_than_ttl_refetches(self, mock_resolve, mock_fetch):
+        """超过 24 小时 TTL 的缓存算未命中，必须重新拉（转会期数据会变）。"""
+        mock_resolve.return_value = DONK_CANDIDATES
+        mock_fetch.return_value = ("Donk", DONK_HTML)
+
+        import json, time
+        from cache.file_cache import _cache_path
+        from parsers import parse_player_page
+        path = _cache_path("player:Donk")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        player = parse_player_page(DONK_HTML, "Donk")
+        path.write_text(json.dumps({
+            "fetched_at": time.time() - 25 * 3600,   # 25 小时前，已过 TTL
+            "value": player.to_dict(),
+        }, ensure_ascii=False), encoding="utf-8")
+
+        result = await get_player("donk")
+
+        self.assertFalse(result.from_cache)
+        mock_fetch.assert_awaited_once_with("Donk")
+
+    @_skip_if_no_fixtures
+    @patch("services.player_service.fetch_page", new_callable=AsyncMock)
     @patch("services.player_service.resolve_page_candidates", new_callable=AsyncMock)
     async def test_request_success_parses_and_caches(self, mock_resolve, mock_fetch):
         """请求成功 → 解析 → 写缓存 → 返回非缓存结果。"""
         mock_resolve.return_value = DONK_CANDIDATES
-        mock_fetch.return_value = DONK_HTML
+        mock_fetch.return_value = ("Donk", DONK_HTML)
 
         # 清缓存，保证走真实路径
         from cache.file_cache import _cache_path
@@ -96,12 +121,12 @@ class TestGetPlayer(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(get_cached("player:Donk", 7 * 24 * 3600))
 
     @_skip_if_no_fixtures
-    @patch("services.player_service.fetch_page_html", new_callable=AsyncMock)
+    @patch("services.player_service.fetch_page", new_callable=AsyncMock)
     @patch("services.player_service.resolve_page_candidates", new_callable=AsyncMock)
     async def test_request_fails_with_stale_cache(self, mock_resolve, mock_fetch):
         """请求失败但有过期缓存 → 返回 stale=True 的缓存结果。"""
         mock_resolve.return_value = DONK_CANDIDATES
-        mock_fetch.return_value = None   # 模拟请求失败
+        mock_fetch.return_value = (None, None)   # 模拟请求失败
 
         # 预置一份“过期”缓存（fetched_at 设很久以前）
         import json, time
@@ -122,12 +147,12 @@ class TestGetPlayer(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.stale)     # 关键：标记为过期缓存
         self.assertEqual(result.data.id, "Donk")
 
-    @patch("services.player_service.fetch_page_html", new_callable=AsyncMock)
+    @patch("services.player_service.fetch_page", new_callable=AsyncMock)
     @patch("services.player_service.resolve_page_candidates", new_callable=AsyncMock)
     async def test_request_fails_no_cache_returns_none(self, mock_resolve, mock_fetch):
         """请求失败且无缓存 → 返回 None。"""
         mock_resolve.return_value = DONK_CANDIDATES
-        mock_fetch.return_value = None
+        mock_fetch.return_value = (None, None)
 
         # 清缓存
         from cache.file_cache import _cache_path

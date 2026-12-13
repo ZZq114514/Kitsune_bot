@@ -1,3 +1,3 @@
-from .liquipedia import fetch_page_html, search_page
+from .liquipedia import fetch_page, fetch_page_html, prefix_search, search_page
 
-__all__ = ["fetch_page_html", "search_page"]
+__all__ = ["fetch_page", "fetch_page_html", "prefix_search", "search_page"]

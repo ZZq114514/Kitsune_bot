@@ -23,7 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from services import AmbiguousResult, get_team, get_player, ServiceResult
-from plugins.tools import format_team, format_player
+from plugins.tools import format_team, format_player, with_freshness
 from models import Team, Player
 import traceback
 
@@ -67,9 +67,7 @@ async def query_team(query: str) -> str:
     if result is None:
         return f"未找到战队：{query}"
 
-    text = format_team(result.data)
-    if result.stale:
-        text += "\n⚠️ 当前为缓存数据，可能不是最新"
+    text = with_freshness(format_team(result.data), result)
     return text
 
 
@@ -92,9 +90,7 @@ async def query_player(query: str) -> str:
     if result is None:
         return f"未找到选手：{query}"
 
-    text = format_player(result.data)
-    if result.stale:
-        text += "\n⚠️ 当前为缓存数据，可能不是最新"
+    text = with_freshness(format_player(result.data), result)
     return text
 
 

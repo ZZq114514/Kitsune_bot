@@ -100,7 +100,7 @@ def parse_team_page(html: str, page_name: str) -> Optional[Team]:
     if not html or not page_name:
         return None
 
-    soup = BeautifulSoup(html, "html.parser")
+    soup = BeautifulSoup(html, "lxml")
     infobox = soup.select_one(".fo-nttax-infobox")
     if not infobox:
         return None

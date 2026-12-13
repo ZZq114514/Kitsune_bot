@@ -15,8 +15,8 @@ def _cache_path(key: str) -> Path:
     return CACHE_DIR / f"{digest}.json"
 
 
-def get_cached(key: str, ttl: int) -> Optional[Any]:
-    """命中且未过期返回 value，否则 None。"""
+def _load(key: str) -> Optional[tuple[Any, float]]:
+    """读出 (value, fetched_at)，不看 TTL；没有或坏了返回 None。"""
     path = _cache_path(key)
     if not path.exists():
         return None
@@ -24,23 +24,38 @@ def get_cached(key: str, ttl: int) -> Optional[Any]:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return None
+    return payload.get("value"), payload.get("fetched_at", 0.0)
 
-    fetched_at = payload.get("fetched_at", 0)
+
+def get_cached(key: str, ttl: int) -> Optional[Any]:
+    """命中且未过期返回 value，否则 None。"""
+    hit = get_cached_with_time(key, ttl)
+    return hit[0] if hit else None
+
+
+def get_cached_with_time(key: str, ttl: int) -> Optional[tuple[Any, float]]:
+    """命中且未过期返回 (value, fetched_at)，否则 None。
+
+    带 fetched_at 是为了在回复里告诉用户「数据更新于 X 前」。
+    """
+    hit = _load(key)
+    if hit is None:
+        return None
+    value, fetched_at = hit
     if time.time() - fetched_at > ttl:
         return None
-    return payload.get("value")
+    return value, fetched_at
 
 
 def get_cached_ignore_ttl(key: str) -> Optional[Any]:
     """降级用：忽略 TTL，有缓存就返回。"""
-    path = _cache_path(key)
-    if not path.exists():
-        return None
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return None
-    return payload.get("value")
+    hit = _load(key)
+    return hit[0] if hit else None
+
+
+def get_cached_ignore_ttl_with_time(key: str) -> Optional[tuple[Any, float]]:
+    """降级用：忽略 TTL，返回 (value, fetched_at)。"""
+    return _load(key)
 
 
 def set_cached(key: str, value: Any) -> None:

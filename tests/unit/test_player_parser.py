@@ -81,7 +81,8 @@ class TestParsePlayerPageRealFixture(unittest.TestCase):
         self.assertIsNotNone(p)
 
         self.assertEqual(p.id, "Donk")
-        self.assertEqual(p.name, "Danil Kryshkovets")
+        self.assertEqual(p.name, "Данил Крышковец")   # 原名优先，面向中文社群
+        self.assertEqual(p.romanized_name, "Danil Kryshkovets")
         self.assertEqual(p.country_or_district, "Russia")
         self.assertEqual(p.birth_date, "2007-01-25")
         self.assertEqual(p.status, "Active")
@@ -135,17 +136,20 @@ class TestParsePlayerPageMinimal(unittest.TestCase):
         self.assertEqual(p.roles, [])
         self.assertIsNone(p.age)
 
-    def test_fallback_to_name_when_no_romanized(self):
+    def test_fallback_to_romanized_when_no_name(self):
+        """没有原名时退回罗马音，此时两个字段相同。"""
         html = """
         <div class="fo-nttax-infobox">
-            <div class="infobox-description">Name:</div>
-            <div>Иван Иванов</div>
+            <div class="infobox-description">Romanized Name:</div>
+            <div>Danil Kryshkovets</div>
         </div>
         """
-        p = parse_player_page(html, "X")
-        self.assertEqual(p.name, "Иван Иванов")
+        p = parse_player_page(html, "Donk")
+        self.assertEqual(p.name, "Danil Kryshkovets")
+        self.assertEqual(p.romanized_name, "Danil Kryshkovets")
 
-    def test_romanized_preferred_over_name(self):
+    def test_native_name_preferred_over_romanized(self):
+        """面向中文社群：原名优先，罗马音另存一份用来补括号。"""
         html = """
         <div class="fo-nttax-infobox">
             <div class="infobox-description">Name:</div>
@@ -155,7 +159,8 @@ class TestParsePlayerPageMinimal(unittest.TestCase):
         </div>
         """
         p = parse_player_page(html, "Donk")
-        self.assertEqual(p.name, "Danil Kryshkovets")
+        self.assertEqual(p.name, "Данил Крышковец")
+        self.assertEqual(p.romanized_name, "Danil Kryshkovets")
 
 
 class TestParsePlayerPageDualNationality(unittest.TestCase):
