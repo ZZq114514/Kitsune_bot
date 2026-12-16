@@ -23,7 +23,9 @@ from services import (
     save_session,
     session_state,
 )
-from plugins.tools import format_player, format_team, with_freshness
+from services.ranking_service import get_rankings_board
+from plugins.tools import format_player, format_team, with_freshness, format_ranking_board
+from maps.maps import REVERSE_REGION_MAP
 
 _log = logging.get_logger()
 
@@ -156,6 +158,35 @@ async def player_command(api: BotAPI, message: Message, params: str = None):
 
     _log.info(params)
     await _reply_player_result(message, result)
+    return True
+
+@Commands("/排名")
+async def ranking_command(api: BotAPI, message: Message, params: str = None):
+    region_raw = (params or "").strip().lower()
+    region = REVERSE_REGION_MAP.get(region_raw, None)
+
+    if not region:
+        _log.info(params)
+        await message.reply(content="用法：/排名 <赛区>\n可选：世界 / 欧洲 / 美洲 / 亚洲")
+        return True
+
+    board = await get_rankings_board(region)
+    if board is None:
+        _log.info(params)
+        await message.reply(content=f"未找到赛区{region_raw}的排名数据")
+        return True
+    _log.info(params)
+    await message.reply(content=format_ranking_board(board))
+    return True
+
+@Commands("/赛程")
+async def matchs_commend(api: BotAPI, message: Message, params: str = None):
+    await message.reply(content="开发中，敬请期待")
+    return True
+
+@Commands("/living")
+async def living_commend(api: BotAPI, message: Message, params: str = None):
+    await message.reply(content="开发中，敬请期待")
     return True
 
 

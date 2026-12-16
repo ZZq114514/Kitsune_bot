@@ -146,3 +146,10 @@ REGION_MAP = {
     "North America": "北美",
     "CIS": "独联体",
 }
+
+REVERSE_REGION_MAP = {
+    "亚洲": "asia",
+    "美洲": "americas",
+    "欧洲": "europe",
+    "世界": "global",
+}

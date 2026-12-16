@@ -3,9 +3,16 @@
 """
 import time
 
-from models import Player, Team
+from models import Player, Team, RankingBoard
 from maps import COUNTRY_OR_DISTRICT_MAP, REGION_MAP, SERVING_STATE, ROLE_EN_TO_ZH
 from services.result import ServiceResult
+
+_BOARD_REGION_CN = {
+    "global": "世界",
+    "europe": "欧洲",
+    "americas": "美洲",
+    "asia": "亚洲",
+}
 
 
 def format_data_age(fetched_at: float | None, now: float | None = None) -> str:
@@ -93,4 +100,54 @@ def format_player(player: Player) -> str:
         roles = " / ".join(ROLE_EN_TO_ZH.get(r.lower(), r) for r in player.roles)
         lines.append(f"角色：{roles}")
 
+    return "\n".join(lines)
+
+def _short_team(name: str, max_len: int = 12) -> str:
+    """队名超长截断，保留可读性。"""
+    if len(name) <= max_len:
+        return name
+    return name[: max_len - 1] + "…"
+
+def format_ranking_board(board: RankingBoard, limit: int = 20) -> str:
+    """单行紧凑格式，适配 QQ 窄屏。"""
+    region_cn = _BOARD_REGION_CN.get(board.region, board.region)
+    lines = [f"🏆 Valve {region_cn} VRS 排名"]
+
+    meta = []
+    if board.updated_at:
+        meta.append(f"更新 {board.updated_at}")
+    if board.major_slots > 0:
+        meta.append(f"Major 前 {board.major_slots}")
+    if meta:
+        lines.append(" · ".join(meta))
+    lines.append("")
+
+    # 默认展示条数：区域榜看晋级线附近，全球榜看前 15
+    if limit is None:
+        limit = (board.major_slots + 5) if board.major_slots > 0 else 15
+
+    for e in board.entries[:limit]:
+        rank = f"{e.rank}."
+        team = _short_team(e.team_name)
+
+        if e.points is not None:
+            pts = f"{e.points:.0f}"
+        else:
+            pts = "N/A"
+
+        parts = [rank, team, pts]
+
+        if board.major_slots > 0:
+            parts.append("✅" if e.rank <= board.major_slots else "❌")
+        elif e.region:
+            parts.append(e.region)
+
+        lines.append(" ".join(parts))
+
+    total = len(board.entries)
+    if total > limit:
+        lines.append(f"... 共 {total} 队，仅展示前 {limit}")
+
+    lines.append("")
+    lines.append(f"数据来源：{board.source}")
     return "\n".join(lines)
