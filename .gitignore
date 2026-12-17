@@ -106,3 +106,4 @@ config.yaml
 fenxi.json
 data/cache/*
 *.log*
+api_config.yaml

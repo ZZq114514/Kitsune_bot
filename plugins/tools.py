@@ -2,8 +2,9 @@
 格式化：模型对象 → QQ 回复文本。
 """
 import time
+from datetime import datetime, timezone, timedelta
 
-from models import Player, Team, RankingBoard
+from models import Player, Team, RankingBoard, Match, MatchTeam
 from maps import COUNTRY_OR_DISTRICT_MAP, REGION_MAP, SERVING_STATE, ROLE_EN_TO_ZH
 from services.result import ServiceResult
 
@@ -14,6 +15,7 @@ _BOARD_REGION_CN = {
     "asia": "亚洲",
 }
 
+_CST = timezone(timedelta(hours=8))
 
 def format_data_age(fetched_at: float | None, now: float | None = None) -> str:
     """把抓取时间说成人话："刚刚" / "35 分钟前" / "3 小时前" / "2 天前"。
@@ -150,4 +152,81 @@ def format_ranking_board(board: RankingBoard, limit: int = 20) -> str:
 
     lines.append("")
     lines.append(f"数据来源：{board.source}")
+    return "\n".join(lines)
+
+def _format_time(iso: str, utc_date: str) -> str:
+    '''ISO UTC -> "HH:MM" 或 "次日 HH:MM"(相对于 utc_date 判断跨天) '''
+    if not iso:
+        return ""
+    try:
+        dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    except ValueError:
+        return iso
+
+    bjt = dt.astimezone(_CST)
+    if bjt.strftime("%Y-%m-%d") == utc_date:
+        return bjt.strftime("%H:%M")
+    return f"次日 {bjt.strftime("%H:%M")}"
+
+def _status_prefix(status: str) -> str:
+    """状态前缀，宽度大致相同的符号。"""
+    if status == "live":
+        return "🔴 "
+    if status in ("finished", "defwin"):
+        return "✓ "
+    return "  "
+
+def _format_match_line(m: Match, date_str: str) -> str:
+    '''单场比赛排行(无赛事名)'''
+    t1,t2 = m.teams[0], m.teams[1]
+    prefix = _status_prefix(m.status)
+    time_str = _format_time(m.start_time, date_str)
+
+    if m.status in ("finished", "defwin", "live") and t1.score is not None and t2.score is not None:
+        vs = f"{_short_team(t1.name)} {t1.score}-{t2.score} {_short_team(t2.name)}"
+    else:
+        vs = f"{_short_team(t1.name)} vs {_short_team(t2.name)}"
+
+    bo = f"BO{m.best_of}" if m.best_of else ""
+
+    parts = [prefix + time_str, vs]
+    if bo:
+        parts.append(bo)
+    return " ".join(parts)
+
+def format_schedule(matches: list[Match], date_str: str) -> str:
+    """今日 S 级赛程。date_str 是 UTC 日期 YYYY-MM-DD。"""
+    date_md = date_str[5:] if len(date_str) >= 10 else date_str
+    lines = [f"📅 今日 S 级赛程 · {date_md}", ""]
+
+    if not matches:
+        lines.append("今日无 S 级赛事")
+        lines.append("试试 /living 看看主播在播什么")
+        return "\n".join(lines)
+
+    # 排序：live 优先 → upcoming 按时间 → finished 按时间
+    def sort_key(m: Match):
+        if m.status == "live":
+            return (0, m.start_time)
+        if m.status == "upcoming":
+            return (1, m.start_time)
+        return (2, m.start_time)
+
+    ordered = sorted(matches, key=sort_key)
+
+    lines.append(f"共 {len(matches)} 场")
+    lines.append("")
+
+    for m in ordered:
+        lines.append(_format_match_line(m, date_str))
+        if m.tournament_name:
+            lines.append(f"   {m.tournament_name}")
+        lines.append("")
+
+    # 去掉末尾空行
+    while lines and lines[-1] == "":
+        lines.pop()
+
+    lines.append("")
+    lines.append("数据来源：BO3.gg")
     return "\n".join(lines)

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 
 from botpy import BotAPI, logging
 from botpy.message import Message
@@ -24,7 +25,8 @@ from services import (
     session_state,
 )
 from services.ranking_service import get_rankings_board
-from plugins.tools import format_player, format_team, with_freshness, format_ranking_board
+from services.schedule_service import get_schedule
+from plugins.tools import format_player, format_team, with_freshness, format_ranking_board, format_schedule
 from maps.maps import REVERSE_REGION_MAP
 
 _log = logging.get_logger()
@@ -181,8 +183,21 @@ async def ranking_command(api: BotAPI, message: Message, params: str = None):
 
 @Commands("/赛程")
 async def matchs_commend(api: BotAPI, message: Message, params: str = None):
-    await message.reply(content="开发中，敬请期待")
+    date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    result = await get_schedule(date_str, tier="s")
+
+    if result is None:
+        _log.info(params)
+        await message.reply(content="赛程服务暂时不可用，请稍后重试")
+        return True
+
+    text = format_schedule(result.matches, date_str)
+    if result.stale:
+        text += "\n当前为缓存数据，可能不是最新"
+    _log.info(params)
+    await message.reply(content=text)
     return True
+
 
 @Commands("/living")
 async def living_commend(api: BotAPI, message: Message, params: str = None):
