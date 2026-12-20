@@ -26,7 +26,8 @@ from services import (
 )
 from services.ranking_service import get_rankings_board
 from services.schedule_service import get_schedule
-from plugins.tools import format_player, format_team, with_freshness, format_ranking_board, format_schedule
+from services.living_service import get_living_status
+from plugins.tools import format_player, format_team, with_freshness, format_ranking_board, format_schedule, format_livings
 from maps.maps import REVERSE_REGION_MAP
 
 _log = logging.get_logger()
@@ -201,7 +202,8 @@ async def matchs_commend(api: BotAPI, message: Message, params: str = None):
 
 @Commands("/living")
 async def living_commend(api: BotAPI, message: Message, params: str = None):
-    await message.reply(content="开发中，敬请期待")
+    entries = await get_living_status()
+    await message.reply(content=format_livings(entries))
     return True
 
 

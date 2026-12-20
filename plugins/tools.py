@@ -6,6 +6,8 @@ from datetime import datetime, timezone, timedelta
 
 from models import Player, Team, RankingBoard, Match, MatchTeam
 from maps import COUNTRY_OR_DISTRICT_MAP, REGION_MAP, SERVING_STATE, ROLE_EN_TO_ZH
+from maps.streamers import Streamer
+from services.living_service import LiveEntry
 from services.result import ServiceResult
 
 _BOARD_REGION_CN = {
@@ -16,6 +18,9 @@ _BOARD_REGION_CN = {
 }
 
 _CST = timezone(timedelta(hours=8))
+
+_PLATFORM_CN = {"bilibili": "B站", "douyu": "斗鱼", "huya": "虎牙"}
+_PLATFORM_ORDER = ("douyu", "huya", "bilibili")
 
 def format_data_age(fetched_at: float | None, now: float | None = None) -> str:
     """把抓取时间说成人话："刚刚" / "35 分钟前" / "3 小时前" / "2 天前"。
@@ -229,4 +234,23 @@ def format_schedule(matches: list[Match], date_str: str) -> str:
 
     lines.append("")
     lines.append("数据来源：BO3.gg")
+    return "\n".join(lines)
+
+def format_livings(entries: list[LiveEntry]) -> str:
+    """正在直播的CS2主播"""
+    live = [e for e in entries if e.is_live]
+    if not live:
+        return "🔴 当前没有 CS2 主播在直播\n\n可以等等，或者 /赛程 看看今天又什么S级别赛事"
+
+    lines = [f"🔴 正在直播的 CS2主播 ({len(live)})"]
+    lines.append("-"*30)
+
+    for platform in _PLATFORM_ORDER:
+        group = [e for e in live if e.streamer.platform == platform]
+        if not group:
+            continue
+        lines.append(f"【{_PLATFORM_CN.get(platform, platform)}】")
+        for e in group:
+            lines.append(f" {e.streamer.name}")
+        lines.append("-"*30)
     return "\n".join(lines)
