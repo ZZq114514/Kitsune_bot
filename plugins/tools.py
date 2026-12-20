@@ -7,8 +7,9 @@ from datetime import datetime, timezone, timedelta
 from models import Player, Team, RankingBoard, Match, MatchTeam
 from maps import COUNTRY_OR_DISTRICT_MAP, REGION_MAP, SERVING_STATE, ROLE_EN_TO_ZH
 from maps.streamers import Streamer
+from resolvers.liquipedia_resolver import PageCandidate
 from services.living_service import LiveEntry
-from services.result import ServiceResult
+from services.result import AmbiguousResult, ServiceResult
 
 _BOARD_REGION_CN = {
     "global": "世界",
@@ -254,3 +255,51 @@ def format_livings(entries: list[LiveEntry]) -> str:
             lines.append(f" {e.streamer.name}")
         lines.append("-"*30)
     return "\n".join(lines)
+
+
+# ---------- 重名消歧面板 ----------
+
+def format_ambiguity_text(result: AmbiguousResult) -> str:
+    """纯文本编号列表：Markdown / 按钮不可用时的兜底。"""
+    lines = [f"查到多个叫 {result.query} 的选手，请回复数字选择："]
+    for index, candidate in enumerate(result.candidates, 1):
+        lines.append(f"{index}. {candidate.display}")
+    return "\n".join(lines)
+
+
+def format_ambiguity_markdown(result: AmbiguousResult) -> str:
+    """消歧面板的 Markdown 正文（QQ 支持标题 / 有序列表）。"""
+    lines = [f"## 查到多个叫 {result.query} 的选手", ""]
+    lines.append("点击下方按钮直接选择；也可以回复数字（120 秒内有效）：")
+    lines.append("")
+    for index, candidate in enumerate(result.candidates, 1):
+        lines.append(f"{index}. {candidate.display}")
+    return "\n".join(lines)
+
+
+def build_choice_keyboard(candidates: list[PageCandidate]) -> dict:
+    """选项按钮：指令按钮（action.type=2），点击后自动 @机器人 并填入 /选手 #页面名。
+
+    页面名直接写进 data，不依赖消歧会话，晚点再点也不会提示“会话已过期”。
+    """
+    buttons = [
+        {
+            "id": f"cand_{index}",
+            "render_data": {
+                "label": str(index),        # 按钮文字最多 10 字符
+                "visited_label": str(index),
+                "style": 1,                 # 蓝色线框
+            },
+            "action": {
+                "type": 2,                  # 2 = 指令按钮：自动 @机器人 + 填入 data
+                "permission": {"type": 2},  # 所有人可点
+                "data": f"/选手 #{candidate.title}",
+                "enter": True,              # 单聊下直接发送；群聊会填入输入框
+                "reply": False,
+            },
+        }
+        for index, candidate in enumerate(candidates, 1)
+    ]
+    rows = [{"buttons": buttons[i:i + 5]} for i in range(0, len(buttons), 5)]
+    return {"content": {"rows": rows}}
+

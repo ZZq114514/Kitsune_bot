@@ -12,8 +12,16 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import unittest
 
 from models import Player
-from plugins.tools import format_data_age, format_player, with_freshness
-from services.result import ServiceResult
+from plugins.tools import (
+    build_choice_keyboard,
+    format_ambiguity_markdown,
+    format_ambiguity_text,
+    format_data_age,
+    format_player,
+    with_freshness,
+)
+from resolvers.liquipedia_resolver import PageCandidate
+from services.result import AmbiguousResult, ServiceResult
 
 
 class TestFormatDataAge(unittest.TestCase):
@@ -114,6 +122,41 @@ class TestFormatPlayerCountry(unittest.TestCase):
     def test_unknown_country_kept_as_is(self):
         text = format_player(Player(id="X", countries=["Atlantis"]))
         self.assertIn("籍贯：Atlantis", text)
+
+
+class TestAmbiguityPanelFormat(unittest.TestCase):
+    """消歧面板：Markdown 正文 + 指令按钮。"""
+
+    def _result(self):
+        return AmbiguousResult("zero", "player", [
+            PageCandidate("Zero", "Zero（斯洛伐克，退役）"),
+            PageCandidate("Zero (Li Junqi)", "Zero (Li Junqi)（中国，现役）"),
+        ])
+
+    def test_markdown_lists_candidates(self):
+        text = format_ambiguity_markdown(self._result())
+        self.assertIn("## 查到多个叫 zero 的选手", text)
+        self.assertIn("1. Zero（斯洛伐克，退役）", text)
+        self.assertIn("2. Zero (Li Junqi)", text)
+
+    def test_text_fallback_lists_candidates(self):
+        text = format_ambiguity_text(self._result())
+        self.assertIn("请回复数字选择", text)
+        self.assertIn("2. Zero (Li Junqi)", text)
+
+    def test_keyboard_buttons_use_command_action(self):
+        kb = build_choice_keyboard(self._result().candidates)
+        buttons = kb["content"]["rows"][0]["buttons"]
+        self.assertEqual(len(buttons), 2)
+        self.assertEqual(buttons[0]["render_data"]["label"], "1")
+        self.assertEqual(buttons[0]["action"]["type"], 2)          # 指令按钮
+        self.assertEqual(buttons[0]["action"]["data"], "/选手 #Zero")
+        self.assertTrue(buttons[0]["action"]["enter"])
+
+    def test_keyboard_wraps_every_five_buttons(self):
+        candidates = [PageCandidate(f"p{i}", f"p{i}") for i in range(1, 8)]
+        rows = build_choice_keyboard(candidates)["content"]["rows"]
+        self.assertEqual([len(r["buttons"]) for r in rows], [5, 2])
 
 
 if __name__ == "__main__":

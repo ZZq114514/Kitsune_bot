@@ -149,24 +149,43 @@ class TestPlayer(unittest.TestCase):
 
 class TestRanking(unittest.TestCase):
     def test_construct(self):
-        r = Ranking(rank=2, points=1565.0, region="Asia", updated_at="2026-12-02")
+        r = Ranking(
+            rank=2,
+            team_name="Team Vitality",
+            points=1565.0,
+            global_rank=3,
+            region="Europe",
+        )
         self.assertEqual(r.rank, 2)
+        self.assertEqual(r.team_name, "Team Vitality")
         self.assertEqual(r.points, 1565.0)
-        self.assertEqual(r.region, "Asia")
-        self.assertEqual(r.updated_at, "2026-12-02")
+        self.assertEqual(r.global_rank, 3)
+        self.assertEqual(r.region, "Europe")
 
     def test_points_none(self):
         self.assertIsNone(Ranking(rank=59).points)
 
     def test_to_dict(self):
-        r = Ranking(rank=2, points=1565.0, region="Asia")
+        r = Ranking(rank=2, team_name="TYLOO", points=1565.0, region="Europe")
         self.assertEqual(
             r.to_dict(),
-            {"rank": 2, "points": 1565.0, "region": "Asia", "updated_at": ""},
+            {
+                "rank": 2,
+                "team_name": "TYLOO",
+                "points": 1565.0,
+                "global_rank": None,
+                "region": "Europe",
+            },
         )
 
     def test_roundtrip(self):
-        r = Ranking(rank=2, points=1565.0, region="Asia", updated_at="2026-12-02")
+        r = Ranking(
+            rank=2,
+            team_name="TYLOO",
+            points=1565.0,
+            global_rank=3,
+            region="Europe",
+        )
         self.assertEqual(Ranking.from_dict(r.to_dict()), r)
 
     def test_from_dict_missing_rank(self):

@@ -27,7 +27,17 @@ from services import (
 from services.ranking_service import get_rankings_board
 from services.schedule_service import get_schedule
 from services.living_service import get_living_status
-from plugins.tools import format_player, format_team, with_freshness, format_ranking_board, format_schedule, format_livings
+from plugins.tools import (
+    build_choice_keyboard,
+    format_ambiguity_markdown,
+    format_ambiguity_text,
+    format_livings,
+    format_player,
+    format_ranking_board,
+    format_schedule,
+    format_team,
+    with_freshness,
+)
 from maps.maps import REVERSE_REGION_MAP
 
 _log = logging.get_logger()
@@ -75,11 +85,23 @@ async def _reply_player_result(
 
 
 async def _reply_ambiguity(message: Message, result: AmbiguousResult) -> None:
-    """回复编号列表，并把候选存成待消歧会话。"""
-    lines = [f"查到多个叫 {result.query} 的选手，请回复数字选择："]
-    for index, candidate in enumerate(result.candidates, 1):
-        lines.append(f"{index}. {candidate.display}")
-    await message.reply(content="\n".join(lines))
+    """回复消歧面板：Markdown 列表 + 选项按钮；发不出去就退回纯文本编号列表。"""
+    markdown = format_ambiguity_markdown(result)
+    keyboard = build_choice_keyboard(result.candidates)
+    try:
+        if getattr(message, "group_openid", None):
+            # 群聊的 markdown 消息必须显式指定 msg_type=2
+            await message.reply(
+                msg_type=2,
+                markdown={"content": markdown},
+                keyboard=keyboard,
+            )
+        else:
+            # 频道：自定义 Markdown 目前需要内邀权限，没有权限会抛错 → 走兜底
+            await message.reply(markdown={"content": markdown}, keyboard=keyboard)
+    except Exception as exc:
+        _log.info(f"消歧面板发送失败，改用纯文本: {exc!r}")
+        await message.reply(content=format_ambiguity_text(result))
 
     channel_id, user_id = _session_key(message)
     save_session(
@@ -152,6 +174,15 @@ async def player_command(api: BotAPI, message: Message, params: str = None):
     elif state == STATE_EXPIRED and query.isdigit():
         await message.reply(content="会话已过期，请重新查询")
         return True
+
+    # 面板按钮里带的是 "/选手 #<页面名>"：直接按页面名查，不依赖消歧会话
+    if query.startswith("#"):
+        page_name = query[1:].strip()
+        if page_name:
+            result = await get_player(page_name, page_name=page_name)
+            _log.info(page_name)
+            await _reply_player_result(message, result)
+            return True
 
     result = await get_player(query)
     if isinstance(result, AmbiguousResult):
